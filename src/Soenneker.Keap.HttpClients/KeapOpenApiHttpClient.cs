@@ -14,6 +14,8 @@ namespace Soenneker.Keap.HttpClients;
 /// <inheritdoc cref="IKeapOpenApiHttpClient" />
 public sealed class KeapOpenApiHttpClient : IKeapOpenApiHttpClient
 {
+    private readonly string _httpClientCacheKey = $"{nameof(KeapOpenApiHttpClient)}:{Guid.NewGuid():N}";
+
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
@@ -27,7 +29,7 @@ public sealed class KeapOpenApiHttpClient : IKeapOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(nameof(KeapOpenApiHttpClient), (config: _config, baseUrl: _config["Keap:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["Keap:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
         {
             var apiKey = state.config.GetStringStrict("Keap:AccessToken");
             string authHeaderName = state.config["Keap:AuthHeaderName"] ?? "Authorization";
@@ -47,11 +49,11 @@ public sealed class KeapOpenApiHttpClient : IKeapOpenApiHttpClient
 
     public void Dispose()
     {
-        _httpClientCache.RemoveSync(nameof(KeapOpenApiHttpClient));
+        _httpClientCache.RemoveSync(_httpClientCacheKey);
     }
 
     public ValueTask DisposeAsync()
     {
-        return _httpClientCache.Remove(nameof(KeapOpenApiHttpClient));
+        return _httpClientCache.Remove(_httpClientCacheKey);
     }
 }
