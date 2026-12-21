@@ -14,12 +14,17 @@ namespace Soenneker.Keap.HttpClients;
 /// <inheritdoc cref="IKeapOpenApiHttpClient" />
 public sealed class KeapOpenApiHttpClient : IKeapOpenApiHttpClient
 {
-    private readonly string _httpClientCacheKey = $"{nameof(KeapOpenApiHttpClient)}:{Guid.NewGuid():N}";
+    private const string _cacheKeyPrefix = nameof(KeapOpenApiHttpClient) + ":";
+    private readonly string _httpClientCacheKey = string.Create(_cacheKeyPrefix.Length + 32, Guid.NewGuid(), static (buffer, id) =>
+    {
+        _cacheKeyPrefix.AsSpan().CopyTo(buffer);
+        id.TryFormat(buffer[_cacheKeyPrefix.Length..], out _, "N");
+    });
 
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
-    private const string _prodBaseUrl = "https://api.infusionsoft.com/crm";
+    private static readonly Uri _prodBaseAddress = new("https://api.infusionsoft.com/crm");
 
     public KeapOpenApiHttpClient(IHttpClientCache httpClientCache, IConfiguration config)
     {
@@ -29,16 +34,17 @@ public sealed class KeapOpenApiHttpClient : IKeapOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["Keap:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, _config, static config =>
         {
-            var apiKey = state.config.GetStringStrict("Keap:AccessToken");
-            string authHeaderName = state.config["Keap:AuthHeaderName"] ?? "Authorization";
-            string authHeaderValueTemplate = state.config["Keap:AuthHeaderValueTemplate"] ?? "Bearer {token}";
-            string authHeaderValue = authHeaderValueTemplate.Replace("{token}", apiKey, StringComparison.Ordinal);
+            string? baseUrl = config["Keap:ClientBaseUrl"];
+            var apiKey = config.GetStringStrict("Keap:AccessToken");
+            string authHeaderName = config["Keap:AuthHeaderName"] ?? "Authorization";
+            string? template = config["Keap:AuthHeaderValueTemplate"];
+            string authHeaderValue = template is null ? "Bearer " + apiKey : template.Replace("{token}", apiKey, StringComparison.Ordinal);
 
             return new HttpClientOptions
             {
-                BaseAddress = new Uri(state.baseUrl),
+                BaseAddress = baseUrl is null ? _prodBaseAddress : new Uri(baseUrl),
                 DefaultRequestHeaders = new Dictionary<string, string>
                 {
                     {authHeaderName, authHeaderValue},
